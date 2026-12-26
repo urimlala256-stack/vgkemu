@@ -7,6 +7,39 @@
 #define VGKEMU_TAG 'UMEV'
 #define VGKEMU_OB_ALTITUDE L"380000"
 
+// Kernel headers omit several documented NT APIs/constants; declare what we use.
+#ifndef PROCESS_TERMINATE
+#define PROCESS_TERMINATE 0x0001
+#endif
+#ifndef PROCESS_CREATE_THREAD
+#define PROCESS_CREATE_THREAD 0x0002
+#endif
+#ifndef PROCESS_VM_OPERATION
+#define PROCESS_VM_OPERATION 0x0008
+#endif
+#ifndef PROCESS_VM_READ
+#define PROCESS_VM_READ 0x0010
+#endif
+#ifndef PROCESS_VM_WRITE
+#define PROCESS_VM_WRITE 0x0020
+#endif
+#ifndef PROCESS_SET_INFORMATION
+#define PROCESS_SET_INFORMATION 0x0200
+#endif
+#ifndef PROCESS_SUSPEND_RESUME
+#define PROCESS_SUSPEND_RESUME 0x0800
+#endif
+#ifndef PROCESS_QUERY_INFORMATION
+#define PROCESS_QUERY_INFORMATION 0x0400
+#endif
+
+NTSYSAPI NTSTATUS NTAPI ZwQuerySystemInformation(ULONG SystemInformationClass,
+    PVOID SystemInformation, ULONG SystemInformationLength, PULONG ReturnLength);
+NTSYSAPI PPEB NTAPI PsGetProcessPeb(PEPROCESS Process);
+NTSTATUS NTAPI MmCopyVirtualMemory(PEPROCESS SourceProcess, PVOID SourceAddress,
+    PEPROCESS TargetProcess, PVOID TargetAddress, SIZE_T BufferSize,
+    KPROCESSOR_MODE PreviousMode, PSIZE_T ReturnSize);
+
 typedef struct _VGKEMU_STATE {
     VGKEMU_CONFIG   Config;
     KSPIN_LOCK      Lock;
@@ -16,7 +49,7 @@ typedef struct _VGKEMU_STATE {
     ULONG           Dropped;
     PDEVICE_OBJECT  ControlDevice;
     PDEVICE_OBJECT  VgkDevice;
-    LPVOID          RegCookie;
+    PVOID           RegCookie;
     ULONGLONG       Heartbeats;
     BOOLEAN         ObRegistered;
     BOOLEAN         ProcNotify;
@@ -25,7 +58,27 @@ typedef struct _VGKEMU_STATE {
 
 static VGKEMU_STATE g_State;
 
-// partial LDR entry, no dependency on WDK LDR_DATA_TABLE_ENTRY visibility
+// partial PEB/LDR structs, no dependency on WDK PEB/LDR_DATA_TABLE_ENTRY visibility
+typedef struct _VGKEMU_PEB {
+    UCHAR  InheritedAddressSpace;
+    UCHAR  ReadImageFileExecOptions;
+    UCHAR  BeingDebugged;
+    UCHAR  BitField;
+    UCHAR  Padding0[4];
+    HANDLE Mutant;
+    PVOID  ImageBaseAddress;
+    PVOID  Ldr; // PEB_LDR_DATA*
+} VGKEMU_PEB;
+
+typedef struct _VGKEMU_LDR_DATA {
+    ULONG      Length;
+    BOOLEAN    Initialized;
+    PVOID      SsHandle;
+    LIST_ENTRY InLoadOrderModuleList;
+    LIST_ENTRY InMemoryOrderModuleList;
+    LIST_ENTRY InInitializationOrderModuleList;
+} VGKEMU_LDR_DATA;
+
 typedef struct _VGKEMU_LDR_ENTRY {
     LIST_ENTRY     InLoadOrderLinks;
     LIST_ENTRY     InMemoryOrderLinks;
@@ -261,7 +314,7 @@ static ULONG VgkEmuFindProcessByName(PCWSTR Name)
     for (attempt = 0; attempt < 5; attempt++) {
         buf = ExAllocatePoolWithTag(NonPagedPool, size, VGKEMU_TAG);
         if (!buf) return 0;
-        st = ZwQuerySystemInformation((SYSTEM_INFORMATION_CLASS)5, buf, size, &retLen);
+        st = ZwQuerySystemInformation(5, buf, size, &retLen);
         if (st == STATUS_INFO_LENGTH_MISMATCH) {
             ExFreePoolWithTag(buf, VGKEMU_TAG);
             buf = NULL;
@@ -301,7 +354,7 @@ static ULONG VgkEmuCountVmReadHandles(ULONG TargetPid)
     for (attempt = 0; attempt < 5; attempt++) {
         buf = ExAllocatePoolWithTag(NonPagedPool, size, VGKEMU_TAG);
         if (!buf) break;
-        st = ZwQuerySystemInformation((SYSTEM_INFORMATION_CLASS)64, buf, size, &retLen);
+        st = ZwQuerySystemInformation(64, buf, size, &retLen);
         if (st == STATUS_INFO_LENGTH_MISMATCH) {
             ExFreePoolWithTag(buf, VGKEMU_TAG);
             buf = NULL;
@@ -344,9 +397,10 @@ static VOID VgkEmuScanModules(ULONG Pid, VGKEMU_SCAN_RESULT *Res)
     if (!NT_SUCCESS(PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)Pid, &proc))) return;
     KeStackAttachProcess(proc, &apc);
     __try {
-        PPEB peb = PsGetProcessPeb(proc);
-        if (peb && peb->Ldr) {
-            LIST_ENTRY *head = &peb->Ldr->InLoadOrderModuleList;
+        VGKEMU_PEB *peb = (VGKEMU_PEB *)PsGetProcessPeb(proc);
+        VGKEMU_LDR_DATA *ldr = peb ? (VGKEMU_LDR_DATA *)peb->Ldr : NULL;
+        if (ldr) {
+            LIST_ENTRY *head = &ldr->InLoadOrderModuleList;
             LIST_ENTRY *entry = head->Flink;
             while (entry != head) {
                 VGKEMU_LDR_ENTRY *mod = CONTAINING_RECORD(entry, VGKEMU_LDR_ENTRY, InLoadOrderLinks);
@@ -409,9 +463,10 @@ static NTSTATUS VgkEmuGetModule(ULONG Pid, ULONG Index, VGK_MODULE_INFO *Out)
     if (!NT_SUCCESS(st)) return st;
     KeStackAttachProcess(proc, &apc);
     __try {
-        PPEB peb = PsGetProcessPeb(proc);
-        if (peb && peb->Ldr) {
-            LIST_ENTRY *head = &peb->Ldr->InLoadOrderModuleList;
+        VGKEMU_PEB *peb = (VGKEMU_PEB *)PsGetProcessPeb(proc);
+        VGKEMU_LDR_DATA *ldr = peb ? (VGKEMU_LDR_DATA *)peb->Ldr : NULL;
+        if (ldr) {
+            LIST_ENTRY *head = &ldr->InLoadOrderModuleList;
             LIST_ENTRY *entry = head->Flink;
             ULONG i = 0;
             while (entry != head) {
