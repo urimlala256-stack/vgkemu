@@ -48,7 +48,7 @@ vgkemu_client.exe write <pid> <hexaddr> 90 90
 
 ## Notes
 
-- `\Device\vgk` / `\DosDevices\vgk` collide with real Vanguard; on a host with Vanguard active rename `VGK_DEVICE_NAME` / `VGK_DOS_NAME` in `vgk_emu.h` (e.g. `vgk_emu_dev`) or use a clean VM.
+- `\Device\vgk` / `\DosDevices\vgk` collide with real Vanguard. If Vanguard is active, the driver automatically falls back to `\Device\vgk_emu_dev` / `\DosDevices\vgk_emu_dev` and the client probes it after `\\.\vgk` fails the emulator PING. Clean VM still recommended for real testing.
 - If the target is already running when the driver loads, run `scan` once to set `TargetPid`.
 - `VGK_IOCTL_*` codes `0x900–0x905` are placeholders; swap for traced codes per build.
 - Emulated surface only: no minifilter, no manual-map PE walk, module scan is name heuristic.

@@ -34,6 +34,13 @@ static bool IoctlVoid(HANDLE h, DWORD Code, const void *In, DWORD InLen)
     return DeviceIoControl(h, Code, (LPVOID)In, InLen, nullptr, 0, &ret, nullptr) != FALSE;
 }
 
+static bool VgkResponds(HANDLE h)
+{
+    ULONG magic = 0;
+    DWORD ret = 0;
+    return Ioctl(h, VGK_IOCTL_PING, nullptr, 0, &magic, &ret) && magic == 0x56474B31;
+}
+
 static const wchar_t *EventName(ULONG Type)
 {
     switch (Type) {
@@ -218,6 +225,11 @@ int wmain(int argc, wchar_t **argv)
 {
     g_Ctl = OpenDev(L"\\\\.\\vgkemu");
     g_Vgk = OpenDev(L"\\\\.\\vgk");
+    if (g_Vgk == INVALID_HANDLE_VALUE || !VgkResponds(g_Vgk)) {
+        // real Vanguard owns \\.\vgk and rejects our PING; use the emulator's fallback name
+        if (g_Vgk != INVALID_HANDLE_VALUE) CloseHandle(g_Vgk);
+        g_Vgk = OpenDev(L"\\\\.\\vgk_emu_dev");
+    }
     if (g_Ctl == INVALID_HANDLE_VALUE && g_Vgk == INVALID_HANDLE_VALUE) {
         wprintf(L"open failed: vgkemu=%lu vgk=%lu (driver loaded? elevated?)\n", GetLastError(), GetLastError());
         return 1;

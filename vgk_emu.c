@@ -49,6 +49,7 @@ typedef struct _VGKEMU_STATE {
     ULONG           Dropped;
     PDEVICE_OBJECT  ControlDevice;
     PDEVICE_OBJECT  VgkDevice;
+    BOOLEAN         VgkFallback;
     PVOID           RegCookie;
     ULONGLONG       Heartbeats;
     BOOLEAN         ObRegistered;
@@ -689,6 +690,32 @@ static NTSTATUS VgkEmuDispatchControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     return st;
 }
 
+static BOOLEAN VgkEmuCreateVgkDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT *OutDevice, BOOLEAN *OutFallback)
+{
+    const WCHAR *names[2][2] = {
+        { VGK_DEVICE_NAME, VGK_DOS_NAME },
+        { VGK_EMU_DEVICE_NAME, VGK_EMU_DOS_NAME }
+    };
+    int i;
+    for (i = 0; i < 2; i++) {
+        UNICODE_STRING devName, dosName;
+        PDEVICE_OBJECT dev = NULL;
+        RtlInitUnicodeString(&devName, names[i][0]);
+        RtlInitUnicodeString(&dosName, names[i][1]);
+        if (!NT_SUCCESS(IoCreateDevice(DriverObject, 0, &devName, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN,
+                                       FALSE, &dev))) continue;
+        dev->Flags |= DO_BUFFERED_IO;
+        if (!NT_SUCCESS(IoCreateSymbolicLink(&dosName, &devName))) {
+            IoDeleteDevice(dev);
+            continue;
+        }
+        *OutDevice = dev;
+        *OutFallback = (BOOLEAN)(i == 1);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 static VOID VgkEmuUnload(PDRIVER_OBJECT DriverObject)
 {
     UNICODE_STRING dos;
@@ -697,7 +724,7 @@ static VOID VgkEmuUnload(PDRIVER_OBJECT DriverObject)
     if (g_State.ImageNotify) { PsRemoveLoadImageNotifyRoutine(VgkEmuImageNotify); g_State.ImageNotify = FALSE; }
     if (g_State.ObRegistered) { ObUnRegisterCallbacks(g_State.RegCookie); g_State.ObRegistered = FALSE; }
     if (g_State.VgkDevice) {
-        RtlInitUnicodeString(&dos, VGK_DOS_NAME);
+        RtlInitUnicodeString(&dos, g_State.VgkFallback ? VGK_EMU_DOS_NAME : VGK_DOS_NAME);
         IoDeleteSymbolicLink(&dos);
         IoDeleteDevice(g_State.VgkDevice);
         g_State.VgkDevice = NULL;
@@ -714,7 +741,7 @@ static VOID VgkEmuUnload(PDRIVER_OBJECT DriverObject)
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
 {
     NTSTATUS st;
-    UNICODE_STRING ctlName, ctlDos, vgkName, vgkDos;
+    UNICODE_STRING ctlName, ctlDos;
     ULONG i;
     UNREFERENCED_PARAMETER(RegistryPath);
 
@@ -745,19 +772,9 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     st = IoCreateSymbolicLink(&ctlDos, &ctlName);
     if (!NT_SUCCESS(st)) goto fail;
 
-    RtlInitUnicodeString(&vgkName, VGK_DEVICE_NAME);
-    RtlInitUnicodeString(&vgkDos, VGK_DOS_NAME);
-    st = IoCreateDevice(DriverObject, 0, &vgkName, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN,
-                        FALSE, &g_State.VgkDevice);
-    if (NT_SUCCESS(st)) {
-        g_State.VgkDevice->Flags |= DO_BUFFERED_IO;
-        if (!NT_SUCCESS(IoCreateSymbolicLink(&vgkDos, &vgkName))) {
-            IoDeleteDevice(g_State.VgkDevice);
-            g_State.VgkDevice = NULL;
-        }
-    } else {
-        g_State.VgkDevice = NULL; // real vgk.sys already owns the name
-    }
+    // \Device\vgk unless real Vanguard owns it, then \Device\vgk_emu_dev
+    if (!VgkEmuCreateVgkDevice(DriverObject, &g_State.VgkDevice, &g_State.VgkFallback))
+        g_State.VgkDevice = NULL;
 
     VgkEmuRegisterOb();
     if (NT_SUCCESS(PsSetCreateProcessNotifyRoutineEx(VgkEmuProcessNotify, FALSE))) g_State.ProcNotify = TRUE;

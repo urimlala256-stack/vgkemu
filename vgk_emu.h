@@ -13,6 +13,9 @@
 #define VGKEMU_DOS_NAME    L"\\DosDevices\\vgkemu"
 #define VGK_DEVICE_NAME    L"\\Device\\vgk"
 #define VGK_DOS_NAME       L"\\DosDevices\\vgk"
+// fallback when real Vanguard already owns \Device\vgk
+#define VGK_EMU_DEVICE_NAME L"\\Device\\vgk_emu_dev"
+#define VGK_EMU_DOS_NAME    L"\\DosDevices\\vgk_emu_dev"
 
 #define VGKEMU_NAME_MAX        64
 #define VGKEMU_EVENT_RING_SIZE 1024
