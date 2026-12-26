@@ -2,15 +2,15 @@
 rem build.bat | WDK 10 + MSVC x64 | builds vgk_emu.sys and vgkemu_client.exe
 setlocal enabledelayedexpansion
 set "KITS=C:\Program Files (x86)\Windows Kits\10"
-set "INC="
-set "LIB="
+set "WDKINC="
+set "WDKLIB="
 for /f "delims=" %%d in ('dir /b /ad /o-n "%KITS%\Include" 2^>nul') do (
-  if not defined INC if exist "%KITS%\Include\%%d\km\ntifs.h" if exist "%KITS%\Lib\%%d\km\x64\ntoskrnl.lib" (
-    set "INC=%KITS%\Include\%%d"
-    set "LIB=%KITS%\Lib\%%d"
+  if not defined WDKINC if exist "%KITS%\Include\%%d\km\ntifs.h" if exist "%KITS%\Lib\%%d\km\x64\ntoskrnl.lib" (
+    set "WDKINC=%KITS%\Include\%%d"
+    set "WDKLIB=%KITS%\Lib\%%d"
   )
 )
-if not defined INC (echo WDK 10 km headers/libs not found under "%KITS%" & exit /b 1)
+if not defined WDKINC (echo WDK 10 km headers/libs not found under "%KITS%" & exit /b 1)
 
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 set "VSDIR="
@@ -18,10 +18,10 @@ if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -pro
 if not defined VSDIR (echo MSVC x64 toolset not found & exit /b 1)
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 
-echo [1/2] vgk_emu.sys (WDK %INC%)
-cl /nologo /c /W4 /GS- /D_KERNEL_MODE /D_AMD64_ /DUNICODE /D_UNICODE /I"%INC%\km" /I"%INC%\shared" /I. vgk_emu.c /Fo:vgk_emu.obj || exit /b 1
+echo [1/2] vgk_emu.sys (WDK %WDKINC%)
+cl /nologo /c /W4 /GS- /D_KERNEL_MODE /D_AMD64_ /DUNICODE /D_UNICODE /I"%WDKINC%\km" /I"%WDKINC%\shared" /I. vgk_emu.c /Fo:vgk_emu.obj || exit /b 1
 link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /NODEFAULTLIB /OUT:vgk_emu.sys ^
-  vgk_emu.obj "%LIB%\km\x64\ntoskrnl.lib" "%LIB%\km\x64\hal.lib" "%LIB%\km\x64\BufferOverflowK.lib" || exit /b 1
+  vgk_emu.obj "%WDKLIB%\km\x64\ntoskrnl.lib" "%WDKLIB%\km\x64\hal.lib" "%WDKLIB%\km\x64\BufferOverflowK.lib" || exit /b 1
 
 echo [2/2] vgkemu_client.exe
 cl /nologo /EHsc /std:c++17 /W4 /DUNICODE /D_UNICODE vgkemu_client.cpp /Fe:vgkemu_client.exe || exit /b 1

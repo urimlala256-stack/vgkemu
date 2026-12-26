@@ -255,10 +255,10 @@ static VOID VgkEmuRegisterOb(VOID)
 
     RtlZeroMemory(ops, sizeof(ops));
     RtlZeroMemory(&reg, sizeof(reg));
-    ops[0].ObjectType = *PsProcessType;
+    ops[0].ObjectType = PsProcessType;
     ops[0].Operations = OB_OPERATION_HANDLE_CREATE | OB_OPERATION_HANDLE_DUPLICATE;
     ops[0].PreOperation = VgkEmuPreOperation;
-    ops[1].ObjectType = *PsThreadType;
+    ops[1].ObjectType = PsThreadType;
     ops[1].Operations = OB_OPERATION_HANDLE_CREATE | OB_OPERATION_HANDLE_DUPLICATE;
     ops[1].PreOperation = VgkEmuPreOperation;
 
@@ -641,9 +641,9 @@ static NTSTATUS VgkEmuHandleVgk(ULONG Code, PVOID InBuf, ULONG InLen, PVOID OutB
         ULONG bytes = 0, pid, size;
         ULONG64 addr;
         NTSTATUS st;
-        if (InLen < FIELD_OFFSET(VGK_MEM_WRITE_REQ, Data)) return STATUS_BUFFER_TOO_SMALL;
+        if (InLen < (ULONG)FIELD_OFFSET(VGK_MEM_WRITE_REQ, Data)) return STATUS_BUFFER_TOO_SMALL;
         pid = req->Pid; size = req->Size; addr = req->Address;
-        if (size == 0 || size > InLen - FIELD_OFFSET(VGK_MEM_WRITE_REQ, Data)) return STATUS_BUFFER_TOO_SMALL;
+        if (size == 0 || size > InLen - (ULONG)FIELD_OFFSET(VGK_MEM_WRITE_REQ, Data)) return STATUS_BUFFER_TOO_SMALL;
         st = VgkEmuWriteMem(pid, addr, req->Data, size, &bytes);
         *Info = bytes;
         return st;
@@ -731,7 +731,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     RtlZeroMemory(g_State.Ring, sizeof(VGKEMU_EVENT) * VGKEMU_EVENT_RING_SIZE);
 
     DriverObject->DriverUnload = VgkEmuUnload;
-    for (i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++) DriverObject->MajorFunction[i] = VgkEmuDispatchDefault;
+    for (i = 0; i <= (ULONG)IRP_MJ_MAXIMUM_FUNCTION; i++) DriverObject->MajorFunction[i] = VgkEmuDispatchDefault;
     DriverObject->MajorFunction[IRP_MJ_CREATE] = VgkEmuDispatchCreate;
     DriverObject->MajorFunction[IRP_MJ_CLOSE] = VgkEmuDispatchClose;
     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = VgkEmuDispatchControl;
