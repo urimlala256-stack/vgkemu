@@ -1,5 +1,5 @@
 @echo off
-rem build.bat | WDK 10 + MSVC x64 | builds vgk_emu.sys and vgkemu_client.exe
+rem build.bat | WDK 10 + MSVC x64 | builds vgk_emu.sys, vgkemu_client.exe, vgkesp.exe
 setlocal enabledelayedexpansion
 set "KITS=C:\Program Files (x86)\Windows Kits\10"
 set "WDKINC="
@@ -23,6 +23,9 @@ cl /nologo /c /W4 /GS- /D_KERNEL_MODE /D_AMD64_ /DUNICODE /D_UNICODE /I"%WDKINC%
 link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /NODEFAULTLIB /OUT:vgk_emu.sys ^
   vgk_emu.obj "%WDKLIB%\km\x64\ntoskrnl.lib" "%WDKLIB%\km\x64\hal.lib" "%WDKLIB%\km\x64\BufferOverflowK.lib" || exit /b 1
 
-echo [2/2] vgkemu_client.exe
+echo [2/3] vgkemu_client.exe
 cl /nologo /EHsc /std:c++17 /W4 /DUNICODE /D_UNICODE vgkemu_client.cpp /Fe:vgkemu_client.exe || exit /b 1
-echo built: vgk_emu.sys + vgkemu_client.exe
+
+echo [3/3] vgkesp.exe
+cl /nologo /EHsc /std:c++17 /W4 /DUNICODE /D_UNICODE vgkesp.cpp /Fe:vgkesp.exe /link user32.lib gdi32.lib || exit /b 1
+echo built: vgk_emu.sys + vgkemu_client.exe + vgkesp.exe

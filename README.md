@@ -7,8 +7,10 @@ Vanguard emulator for offline cheat/testing work. A kernel driver reproduces the
 - `vgk_emu.h` — shared user/kernel ABI (IOCTL codes, structs)
 - `vgk_emu.c` — WDK kernel driver: `\Device\vgkemu` (control) + `\Device\vgk` (emulated)
 - `vgkemu_client.cpp` — console harness: cfg / scan / events / mods / read / write / strip test
-- `build.bat` — MSVC x64 + WDK 10 build of both binaries
-- `.github/workflows/build.yml` — CI build on `windows-2022` (WDK preinstalled), uploads `vgk_emu.sys` + `vgkemu_client.exe`
+- `vgkesp.cpp` — external ESP: click-through layered overlay reading entities + view matrix via emulated `\\.\vgk`
+- `vgkesp.example.ini` — ESP config template (target, entity list, offsets, view matrix, colors)
+- `build.bat` — MSVC x64 + WDK 10 build of all three binaries
+- `.github/workflows/build.yml` — CI build on `windows-2022` (WDK preinstalled), uploads `vgk_emu.sys` + `vgkemu_client.exe` + `vgkesp.exe`
 
 ## Build
 
@@ -45,6 +47,25 @@ vgkemu_client.exe mods <pid> 16          # module list via kernel PEB walk
 vgkemu_client.exe read <pid> <hexaddr> <size>
 vgkemu_client.exe write <pid> <hexaddr> 90 90
 ```
+
+## ESP overlay (`vgkesp.exe`)
+
+External ESP that reads the view matrix and entity list through the emulated `\\.\vgk` (or `\\.\vgk_emu_dev` fallback) `READ_MEM` IOCTL and draws boxes + health bars + HP text on a topmost, click-through layered window.
+
+```
+vgkesp.exe --demo                    # synthetic orbiting entities, no driver needed, ESC/END quits
+vgkesp.exe --probe                   # one-shot: read matrix + entities, print projected boxes
+vgkesp.exe                           # target mode using vgkesp.ini
+vgkesp.exe --config my.ini --seconds 10
+```
+
+Copy `vgkesp.example.ini` to `vgkesp.ini` and fill in: `target` (or `pid`), `entity_list_module` + `entity_list_rva` (or `entity_list_addr`), `entity_ptr`/`entity_stride`/`max_entities`, `pos_offset`, `health_offset`, `world_height`, `view_matrix_module` + `view_matrix_rva` (or `view_matrix_addr`), `matrix_layout` (`row` or `col`).
+
+- `--demo` runs the exact projection + drawing path with a synthetic perspective matrix, so the overlay can be verified without the driver or a game.
+- `--probe` checks device, PID, module bases, matrix read, and projected boxes against the live target without showing a window.
+- Offsets are build-specific — the template has zeros; fill them from your offline target build. `--probe` prints the first matrix floats and boxes to calibrate `matrix_layout`/offsets.
+- Box colors must not be pure black (`0x000000`): the alpha pass treats zero RGB as transparent.
+- `health_offset = 0` draws boxes without health bars and skips the dead filter; nonzero values drop entities with `hp <= 0` and clamp to `health_max`.
 
 ## Notes
 

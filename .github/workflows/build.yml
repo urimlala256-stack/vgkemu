@@ -20,3 +20,4 @@ jobs:
           path: |
             vgk_emu.sys
             vgkemu_client.exe
+            vgkesp.exe
